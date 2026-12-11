@@ -80,6 +80,7 @@
 #include <gz/msgs/stringmsg.pb.h>
 #include <gz/msgs/scene.pb.h>
 // Custom PX4 proto
+#include <disturbance_config.pb.h>
 #include <opticalflow.pb.h>
 
 using namespace time_literals;
@@ -141,7 +142,13 @@ private:
 	void addGpsNoise(double &latitude, double &longitude, double &altitude,
 			 float &vel_north, float &vel_east, float &vel_down);
 
+	void publishDisturbanceConfig(bool force = false);
+
 	uORB::SubscriptionInterval                    _parameter_update_sub{ORB_ID(parameter_update), 1_s};
+
+	// Unthrottled copy: the interval subscription above throttles to 1 Hz, which would delay a
+	// manual disturbance switch by up to one second. This one is polled every Run() iteration.
+	uORB::Subscription                            _parameter_update_sub_fast{ORB_ID(parameter_update)};
 
 	// simulated sensors using the general-purpose driver wrappers
 	PX4Accelerometer _px4_accel{1310988}; // 1310988: DRV_IMU_DEVTYPE_SIM, BUS: 1, ADDR: 1, TYPE: SIMULATION
@@ -182,6 +189,10 @@ private:
 
 	bool _realtime_clock_set{false};
 	gz::transport::Node _node;
+	gz::transport::Node::Publisher _disturbance_config_pub;
+	px4::msgs::DisturbanceConfig _last_disturbance_config{};
+	bool _has_published_disturbance_config{false};
+	hrt_abstime _last_disturbance_config_publish{0};
 
 	// GPS noise model
 	float _gps_pos_noise_n = 0.0f;
@@ -206,6 +217,25 @@ private:
 		(ParamInt<px4::params::SIM_GZ_EN_ODOM>) _sim_gz_en_odom,
 		(ParamInt<px4::params::SIM_GZ_EN_GPS>) _sim_gz_en_gps,
 		(ParamInt<px4::params::SIM_GZ_EN_IMU>) _sim_gz_en_imu,
-		(ParamInt<px4::params::SIM_GZ_EN_MAG>) _sim_gz_en_mag
+		(ParamInt<px4::params::SIM_GZ_EN_MAG>) _sim_gz_en_mag,
+		(ParamInt<px4::params::SIM_GZ_DIST_EN>) _sim_gz_dist_en,
+		(ParamInt<px4::params::SIM_GZ_DIST_MODE>) _sim_gz_dist_mode,
+		(ParamFloat<px4::params::SIM_GZ_DIST_T0>) _sim_gz_dist_t0,
+		(ParamFloat<px4::params::SIM_GZ_DIST_T1>) _sim_gz_dist_t1,
+		(ParamFloat<px4::params::SIM_GZ_DIST_AX>) _sim_gz_dist_ax,
+		(ParamFloat<px4::params::SIM_GZ_DIST_AY>) _sim_gz_dist_ay,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FX>) _sim_gz_dist_fx,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FY>) _sim_gz_dist_fy,
+		(ParamFloat<px4::params::SIM_GZ_DIST_BX>) _sim_gz_dist_bx,
+		(ParamFloat<px4::params::SIM_GZ_DIST_BY>) _sim_gz_dist_by,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FAX>) _sim_gz_dist_fax,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FAY>) _sim_gz_dist_fay,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FAZ>) _sim_gz_dist_faz,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FFX>) _sim_gz_dist_ffx,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FFY>) _sim_gz_dist_ffy,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FFZ>) _sim_gz_dist_ffz,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FBX>) _sim_gz_dist_fbx,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FBY>) _sim_gz_dist_fby,
+		(ParamFloat<px4::params::SIM_GZ_DIST_FBZ>) _sim_gz_dist_fbz
 	)
 };

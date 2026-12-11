@@ -1,0 +1,45 @@
+syntax = "proto3";
+package px4.msgs;
+
+// Runtime torque disturbance configuration sent by gz_bridge to the
+// TorqueDisturbancePlugin. Once a message is received the plugin uses this
+// configuration exclusively and ignores the disturbance settings in the SDF.
+message DisturbanceConfig {
+	// Master enable: 0 off, 1 enabled.
+	bool enabled = 1;
+
+	// 0: time window mode, 1: manual switch mode.
+	uint32 mode = 2;
+
+	// Time window [s], measured from the plugin's simulation reference time.
+	double window_start = 3;
+	double window_end = 4;
+
+	// Roll/pitch sine amplitude [N m] in the PX4 body FRD frame.
+	double torque_amplitude_roll = 5;
+	double torque_amplitude_pitch = 6;
+
+	// Roll/pitch sine frequency [Hz].
+	double torque_frequency_roll = 7;
+	double torque_frequency_pitch = 8;
+
+	// Roll/pitch constant torque bias [N m] in the PX4 body FRD frame.
+	double torque_bias_roll = 9;
+	double torque_bias_pitch = 10;
+
+	// External force sine amplitude [N] per axis in the PX4 body FRD frame.
+	double force_amplitude_x = 11;
+	double force_amplitude_y = 12;
+	double force_amplitude_z = 13;
+
+	// External force sine frequency [Hz] per axis.
+	double force_frequency_x = 14;
+	double force_frequency_y = 15;
+	double force_frequency_z = 16;
+
+	// External force constant bias [N] per axis in the PX4 body FRD frame.
+	// A constant force is requested by setting the bias only.
+	double force_bias_x = 17;
+	double force_bias_y = 18;
+	double force_bias_z = 19;
+}

@@ -166,6 +166,17 @@ int GZBridge::init()
 
 #endif // CONFIG_MODULES_GIMBAL
 
+	// Runtime disturbance configuration for TorqueDisturbancePlugin
+	const std::string disturbance_topic = "/model/" + _model_name + "/disturbance_config";
+	_disturbance_config_pub = _node.Advertise<px4::msgs::DisturbanceConfig>(disturbance_topic);
+
+	if (!_disturbance_config_pub.Valid()) {
+		PX4_WARN("failed to advertise disturbance config on %s", disturbance_topic.c_str());
+
+	} else {
+		publishDisturbanceConfig(true);
+	}
+
 	ScheduleNow();
 	return OK;
 }
@@ -184,6 +195,16 @@ void GZBridge::Run()
 		return;
 	}
 
+	// Unthrottled check so that a disturbance switch change reaches Gazebo on the next
+	// Run() (10 ms) instead of waiting for the 1 s interval subscription below.
+	if (_parameter_update_sub_fast.updated()) {
+		parameter_update_s pupdate;
+		_parameter_update_sub_fast.copy(&pupdate);
+
+		updateParams();
+		publishDisturbanceConfig();
+	}
+
 	if (_parameter_update_sub.updated()) {
 		parameter_update_s pupdate;
 		_parameter_update_sub.copy(&pupdate);
@@ -194,9 +215,75 @@ void GZBridge::Run()
 		_mixing_interface_servo.updateParams();
 		_mixing_interface_wheel.updateParams();
 		_gimbal.updateParams();
+
+		publishDisturbanceConfig();
+	}
+
+	// Periodic refresh: gz-transport does not latch messages, so a configuration published
+	// before the plugin finished subscribing (or before a model respawn) would be lost.
+	// The plugin only reacts to changes, so re-sending an identical configuration is harmless.
+	if (hrt_elapsed_time(&_last_disturbance_config_publish) >= 1_s) {
+		publishDisturbanceConfig(true);
 	}
 
 	ScheduleDelayed(10_ms);
+}
+
+void GZBridge::publishDisturbanceConfig(const bool force)
+{
+	if (!_disturbance_config_pub.Valid()) {
+		return;
+	}
+
+	px4::msgs::DisturbanceConfig config;
+	config.set_enabled(_sim_gz_dist_en.get() != 0);
+	config.set_mode(_sim_gz_dist_mode.get() == 1 ? 1u : 0u);
+	config.set_window_start(_sim_gz_dist_t0.get());
+	config.set_window_end(_sim_gz_dist_t1.get());
+	config.set_torque_amplitude_roll(_sim_gz_dist_ax.get());
+	config.set_torque_amplitude_pitch(_sim_gz_dist_ay.get());
+	config.set_torque_frequency_roll(_sim_gz_dist_fx.get());
+	config.set_torque_frequency_pitch(_sim_gz_dist_fy.get());
+	config.set_torque_bias_roll(_sim_gz_dist_bx.get());
+	config.set_torque_bias_pitch(_sim_gz_dist_by.get());
+	config.set_force_amplitude_x(_sim_gz_dist_fax.get());
+	config.set_force_amplitude_y(_sim_gz_dist_fay.get());
+	config.set_force_amplitude_z(_sim_gz_dist_faz.get());
+	config.set_force_frequency_x(_sim_gz_dist_ffx.get());
+	config.set_force_frequency_y(_sim_gz_dist_ffy.get());
+	config.set_force_frequency_z(_sim_gz_dist_ffz.get());
+	config.set_force_bias_x(_sim_gz_dist_fbx.get());
+	config.set_force_bias_y(_sim_gz_dist_fby.get());
+	config.set_force_bias_z(_sim_gz_dist_fbz.get());
+
+	// Resending an identical configuration must not restart the waveform in the plugin.
+	const bool changed = !_has_published_disturbance_config
+			     || config.SerializeAsString() != _last_disturbance_config.SerializeAsString();
+
+	if (!changed && !force) {
+		return;
+	}
+
+	_disturbance_config_pub.Publish(config);
+	_last_disturbance_config = config;
+	_has_published_disturbance_config = true;
+	_last_disturbance_config_publish = hrt_absolute_time();
+
+	if (changed) {
+		PX4_INFO("Gazebo disturbance: enabled=%d mode=%u window=[%.1f, %.1f] s "
+			 "amplitude=[%.3f, %.3f] Nm frequency=[%.3f, %.3f] Hz bias=[%.3f, %.3f] Nm",
+			 _sim_gz_dist_en.get(), static_cast<unsigned>(config.mode()),
+			 static_cast<double>(config.window_start()), static_cast<double>(config.window_end()),
+			 config.torque_amplitude_roll(), config.torque_amplitude_pitch(),
+			 config.torque_frequency_roll(), config.torque_frequency_pitch(),
+			 config.torque_bias_roll(), config.torque_bias_pitch());
+
+		PX4_INFO("Gazebo disturbance force: amplitude=[%.3f, %.3f, %.3f] N "
+			 "frequency=[%.3f, %.3f, %.3f] Hz bias=[%.3f, %.3f, %.3f] N",
+			 config.force_amplitude_x(), config.force_amplitude_y(), config.force_amplitude_z(),
+			 config.force_frequency_x(), config.force_frequency_y(), config.force_frequency_z(),
+			 config.force_bias_x(), config.force_bias_y(), config.force_bias_z());
+	}
 }
 
 bool GZBridge::subscribeClock(bool required)

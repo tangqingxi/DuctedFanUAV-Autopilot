@@ -13,8 +13,12 @@
 #include <gz/transport/Node.hh>
 
 #include <array>
+#include <chrono>
+#include <mutex>
 #include <random>
 #include <string>
+
+#include "disturbance_config.pb.h"
 
 namespace px4
 {
@@ -46,6 +50,17 @@ private:
 		WorldEnu,
 		WorldNed
 	};
+
+	void configCallback(const px4::msgs::DisturbanceConfig &msg);
+	void applyQgcDisturbance(const gz::sim::UpdateInfo &info,
+				 gz::sim::EntityComponentManager &ecm,
+				 double sim_elapsed);
+	gz::math::Vector3d toWorldEnu(const gz::math::Quaterniond &pose_rotation,
+				      gz::math::Vector3d vector, Frame frame) const;
+	void publishWrench(const std::chrono::steady_clock::duration &stamp,
+			   const gz::math::Vector3d &force_world,
+			   const gz::math::Vector3d &torque_world);
+	bool publishDue(double sim_time) const;
 
 	gz::sim::Model _model{gz::sim::kNullEntity};
 	gz::sim::Entity _link_entity{gz::sim::kNullEntity};
@@ -100,6 +115,25 @@ private:
 	bool _has_last_publish_time{false};
 	double _reference_time{0.0};
 	bool _has_reference_time{false};
+
+	// Runtime configuration received from PX4 (gz_bridge). Models that set
+	// <qgc_config>true</qgc_config> use it exclusively and ignore the SDF
+	// disturbance configuration; other models keep using the SDF path.
+	std::string _config_topic;
+	bool _qgc_config_expected{false};
+	std::mutex _config_mutex;
+	px4::msgs::DisturbanceConfig _pending_config;
+	px4::msgs::DisturbanceConfig _applied_config;
+	px4::msgs::DisturbanceConfig _last_received_config;
+	bool _has_pending_config{false};
+	bool _has_received_config{false};
+	bool _qgc_config_received{false};
+
+	// Applied disturbance state (PreUpdate thread only).
+	bool _disturbance_active{false};
+	bool _active_mode_valid{false};
+	uint32_t _active_mode{0};
+	double _manual_wave_start_sec{0.0};
 };
 
 } // namespace px4

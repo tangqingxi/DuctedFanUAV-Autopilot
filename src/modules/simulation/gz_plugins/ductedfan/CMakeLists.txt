@@ -27,8 +27,10 @@ add_library(TorqueDisturbancePlugin SHARED
 )
 
 target_link_libraries(TorqueDisturbancePlugin
+	PUBLIC px4_gz_msgs
 	PUBLIC ${GZ_PLUGIN_TARGET}
 	PUBLIC ${GZ_SIM_TARGET}
+	PUBLIC ${GZ_TRANSPORT_TARGET}
 )
 
 target_compile_features(TorqueDisturbancePlugin PUBLIC cxx_std_17)
@@ -36,6 +38,7 @@ target_compile_features(TorqueDisturbancePlugin PUBLIC cxx_std_17)
 target_include_directories(TorqueDisturbancePlugin
 	PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 	PUBLIC ${CMAKE_CURRENT_BINARY_DIR}
+	PUBLIC px4_gz_msgs
 )
 
 if (NOT CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)

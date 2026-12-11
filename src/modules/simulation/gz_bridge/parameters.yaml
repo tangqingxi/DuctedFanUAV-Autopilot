@@ -74,6 +74,206 @@ parameters:
         1: Enabled
       default: 1
       reboot_required: true
+- group: Gazebo Disturbance
+  definitions:
+    SIM_GZ_DIST_EN:
+      description:
+        short: Enable Gazebo disturbance
+        long: |
+          Master switch for the torque and/or external force disturbance injected
+          into the Gazebo model. When enabled, the configuration in the Gazebo
+          Disturbance parameter group replaces the disturbance configuration
+          stored in the model SDF. In manual mode the disturbance starts when
+          this switch is set to 1 and stops when it is set back to 0.
+      type: enum
+      values:
+        0: Disabled
+        1: Enabled
+      default: 0
+    SIM_GZ_DIST_MODE:
+      description:
+        short: Gazebo disturbance mode
+        long: |
+          0: time window. The disturbance is applied between SIM_GZ_DIST_T0 and
+          SIM_GZ_DIST_T1 seconds of simulation time.
+          1: manual switch. The disturbance follows SIM_GZ_DIST_EN; the time
+          window parameters are ignored.
+      type: enum
+      values:
+        0: Time window
+        1: Manual switch
+      default: 0
+    SIM_GZ_DIST_T0:
+      description:
+        short: Disturbance window start
+        long: |
+          Start of the disturbance time window in simulation seconds. The sine
+          waveform time is zero at this instant. Only used in time window mode.
+      type: float
+      unit: 's'
+      decimal: 1
+      min: 0.0
+      max: 100000.0
+      default: 30.0
+    SIM_GZ_DIST_T1:
+      description:
+        short: Disturbance window end
+        long: |
+          End of the disturbance time window in simulation seconds. The
+          disturbance stops automatically when this time is reached. Must be
+          greater than SIM_GZ_DIST_T0. Only used in time window mode.
+      type: float
+      unit: 's'
+      decimal: 1
+      min: 0.0
+      max: 100000.0
+      default: 50.0
+    SIM_GZ_DIST_AX:
+      description:
+        short: Roll torque sine amplitude
+      type: float
+      unit: 'Nm'
+      decimal: 3
+      min: 0.0
+      max: 10.0
+      default: 0.1
+    SIM_GZ_DIST_AY:
+      description:
+        short: Pitch torque sine amplitude
+      type: float
+      unit: 'Nm'
+      decimal: 3
+      min: 0.0
+      max: 10.0
+      default: 0.1
+    SIM_GZ_DIST_FX:
+      description:
+        short: Roll torque sine frequency
+      type: float
+      unit: 'Hz'
+      decimal: 3
+      min: 0.0
+      max: 20.0
+      default: 0.2
+    SIM_GZ_DIST_FY:
+      description:
+        short: Pitch torque sine frequency
+      type: float
+      unit: 'Hz'
+      decimal: 3
+      min: 0.0
+      max: 20.0
+      default: 0.4
+    SIM_GZ_DIST_BX:
+      description:
+        short: Roll torque bias
+      type: float
+      unit: 'Nm'
+      decimal: 3
+      min: -10.0
+      max: 10.0
+      default: 0.0
+    SIM_GZ_DIST_BY:
+      description:
+        short: Pitch torque bias
+      type: float
+      unit: 'Nm'
+      decimal: 3
+      min: -10.0
+      max: 10.0
+      default: 0.0
+    SIM_GZ_DIST_FAX:
+      description:
+        short: Force sine amplitude X
+        long: |
+          Sine amplitude of the external force along PX4 body FRD X (forward)
+          in newtons. Zero by default. The force is applied together with the
+          torque, using the same enable switch, mode and time base.
+      type: float
+      unit: 'N'
+      decimal: 3
+      min: 0.0
+      max: 50.0
+      default: 0.0
+    SIM_GZ_DIST_FAY:
+      description:
+        short: Force sine amplitude Y
+      type: float
+      unit: 'N'
+      decimal: 3
+      min: 0.0
+      max: 50.0
+      default: 0.0
+    SIM_GZ_DIST_FAZ:
+      description:
+        short: Force sine amplitude Z
+      type: float
+      unit: 'N'
+      decimal: 3
+      min: 0.0
+      max: 50.0
+      default: 0.0
+    SIM_GZ_DIST_FFX:
+      description:
+        short: Force sine frequency X
+        long: |
+          Frequency of the external force sine along PX4 body FRD X in hertz.
+          A frequency of zero produces no sine contribution. Set the bias
+          parameters for a constant force.
+      type: float
+      unit: 'Hz'
+      decimal: 3
+      min: 0.0
+      max: 20.0
+      default: 0.0
+    SIM_GZ_DIST_FFY:
+      description:
+        short: Force sine frequency Y
+      type: float
+      unit: 'Hz'
+      decimal: 3
+      min: 0.0
+      max: 20.0
+      default: 0.0
+    SIM_GZ_DIST_FFZ:
+      description:
+        short: Force sine frequency Z
+      type: float
+      unit: 'Hz'
+      decimal: 3
+      min: 0.0
+      max: 20.0
+      default: 0.0
+    SIM_GZ_DIST_FBX:
+      description:
+        short: Force bias X
+        long: |
+          Constant external force along PX4 body FRD X in newtons. Set only the
+          bias to apply a constant force (no sine term needed).
+      type: float
+      unit: 'N'
+      decimal: 3
+      min: -50.0
+      max: 50.0
+      default: 0.0
+    SIM_GZ_DIST_FBY:
+      description:
+        short: Force bias Y
+      type: float
+      unit: 'N'
+      decimal: 3
+      min: -50.0
+      max: 50.0
+      default: 0.0
+    SIM_GZ_DIST_FBZ:
+      description:
+        short: Force bias Z
+      type: float
+      unit: 'N'
+      decimal: 3
+      min: -50.0
+      max: 50.0
+      default: 0.0
 - group: UAVCAN
   definitions:
     SIM_GZ_EN:

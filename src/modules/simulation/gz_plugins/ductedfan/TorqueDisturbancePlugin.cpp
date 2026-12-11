@@ -141,8 +141,10 @@ void TorqueDisturbancePlugin::Configure(const gz::sim::Entity &entity,
 	_torque_correlation_time_sec.fill(common_correlation_time);
 	_force_correlation_time_sec.fill(common_correlation_time);
 
-	std::array<double, 3> per_axis_correlation_time{{common_correlation_time, common_correlation_time,
-			common_correlation_time}};
+	std::array<double, 3> per_axis_correlation_time{{
+			common_correlation_time, common_correlation_time,
+			common_correlation_time
+		}};
 	ReadIfPresent(sdf, "correlation_time_x", per_axis_correlation_time[0]);
 	ReadIfPresent(sdf, "correlation_time_y", per_axis_correlation_time[1]);
 	ReadIfPresent(sdf, "correlation_time_z", per_axis_correlation_time[2]);
@@ -159,6 +161,8 @@ void TorqueDisturbancePlugin::Configure(const gz::sim::Entity &entity,
 	ReadIfPresent(sdf, "force_correlation_time_y", _force_correlation_time_sec[1]);
 	ReadIfPresent(sdf, "force_correlation_time_z", _force_correlation_time_sec[2]);
 	ReadIfPresent(sdf, "wrench_topic", _wrench_topic);
+	ReadIfPresent(sdf, "config_topic", _config_topic);
+	ReadIfPresent(sdf, "qgc_config", _qgc_config_expected);
 	ReadIfPresent(sdf, "publish_rate", _publish_rate_hz);
 
 	_repeat_count = std::max(_repeat_count, 1);
@@ -205,6 +209,64 @@ void TorqueDisturbancePlugin::Configure(const gz::sim::Entity &entity,
 		gzwarn << "[TorqueDisturbancePlugin] Failed to advertise gz.msgs.Wrench on "
 		       << _wrench_topic << ". The disturbance will still be applied.\n";
 	}
+
+	if (!_qgc_config_expected) {
+		// Shared plugin behavior for DF4, Iris, etc.: keep using the SDF configuration.
+		return;
+	}
+
+	// QGC-controlled model: the runtime configuration is the only disturbance input.
+	// Until the first message arrives the plugin stays in standby and does not apply
+	// any SDF disturbance.
+	if (_config_topic.empty()) {
+		_config_topic = "/model/" + _model.Name(ecm) + "/disturbance_config";
+	}
+
+	if (!_node.Subscribe(_config_topic, &TorqueDisturbancePlugin::configCallback, this)) {
+		gzerr << "[TorqueDisturbancePlugin] Failed to subscribe to " << _config_topic
+		      << ". The disturbance stays in standby (SDF configuration is ignored).\n";
+
+	} else {
+		gzmsg << "[TorqueDisturbancePlugin] QGC disturbance control enabled; waiting for "
+		      << "configuration on " << _config_topic << " (standby, SDF disturbance ignored)\n";
+	}
+}
+
+void TorqueDisturbancePlugin::configCallback(const px4::msgs::DisturbanceConfig &msg)
+{
+	std::lock_guard<std::mutex> lock(_config_mutex);
+
+	// gz_bridge re-sends the configuration periodically (gz-transport does not latch),
+	// so only report actual changes.
+	const bool changed = !_has_received_config
+			     || msg.SerializeAsString() != _last_received_config.SerializeAsString();
+
+	_pending_config = msg;
+	_has_pending_config = true;
+	_last_received_config = msg;
+	_has_received_config = true;
+
+	if (changed) {
+		if (msg.mode() == 0u && (msg.window_start() < 0.0 || msg.window_end() <= msg.window_start())) {
+			gzerr << "[TorqueDisturbancePlugin] Invalid disturbance time window: T0="
+			      << msg.window_start() << " s, T1=" << msg.window_end()
+			      << " s. The disturbance stays disabled until the window is valid.\n";
+		}
+
+		gzmsg << "[TorqueDisturbancePlugin] QGC disturbance config received: enabled="
+		      << (msg.enabled() ? 1 : 0) << ", mode=" << msg.mode()
+		      << " (0: time window, 1: manual switch), window=[" << msg.window_start()
+		      << ", " << msg.window_end() << "] s, amplitude=[" << msg.torque_amplitude_roll()
+		      << ", " << msg.torque_amplitude_pitch() << "] Nm, frequency=["
+		      << msg.torque_frequency_roll() << ", " << msg.torque_frequency_pitch()
+		      << "] Hz, bias=[" << msg.torque_bias_roll() << ", " << msg.torque_bias_pitch()
+		      << "] Nm, force amplitude=[" << msg.force_amplitude_x() << ", "
+		      << msg.force_amplitude_y() << ", " << msg.force_amplitude_z()
+		      << "] N, force frequency=[" << msg.force_frequency_x() << ", "
+		      << msg.force_frequency_y() << ", " << msg.force_frequency_z()
+		      << "] Hz, force bias=[" << msg.force_bias_x() << ", " << msg.force_bias_y()
+		      << ", " << msg.force_bias_z() << "] N\n";
+	}
 }
 
 void TorqueDisturbancePlugin::PreUpdate(const gz::sim::UpdateInfo &info,
@@ -224,9 +286,31 @@ void TorqueDisturbancePlugin::PreUpdate(const gz::sim::UpdateInfo &info,
 	if (!_has_reference_time) {
 		_reference_time = sim_time;
 		_has_reference_time = true;
+		gzmsg << "[TorqueDisturbancePlugin] Simulation time reference: " << sim_time
+		      << " s (window/manual timing starts here)\n";
 	}
 
 	const double t = sim_time - _reference_time;
+
+	{
+		std::lock_guard<std::mutex> lock(_config_mutex);
+
+		if (_has_pending_config) {
+			_applied_config = _pending_config;
+			_has_pending_config = false;
+			_qgc_config_received = true;
+		}
+	}
+
+	if (_qgc_config_received) {
+		applyQgcDisturbance(info, ecm, t);
+		return;
+	}
+
+	if (_qgc_config_expected) {
+		// QGC-controlled model before the first configuration: standby.
+		return;
+	}
 
 	if (_running_time_sec <= 0.0 || t < _start_time_sec) {
 		return;
@@ -287,15 +371,15 @@ void TorqueDisturbancePlugin::PreUpdate(const gz::sim::UpdateInfo &info,
 				for (std::size_t axis = 0; axis < 3; ++axis) {
 					const double torque_state_transition = std::exp(-dt / _torque_correlation_time_sec[axis]);
 					const double torque_innovation_scale = std::sqrt(std::max(0.0,
-							1.0 - torque_state_transition * torque_state_transition));
+									       1.0 - torque_state_transition * torque_state_transition));
 					const double force_state_transition = std::exp(-dt / _force_correlation_time_sec[axis]);
 					const double force_innovation_scale = std::sqrt(std::max(0.0,
-							1.0 - force_state_transition * force_state_transition));
+									      1.0 - force_state_transition * force_state_transition));
 
 					_torque_gauss_markov_state[axis] = torque_state_transition * _torque_gauss_markov_state[axis]
-						+ torque_standard_deviation[axis] * torque_innovation_scale * _standard_normal(_random_engine);
+									   + torque_standard_deviation[axis] * torque_innovation_scale * _standard_normal(_random_engine);
 					_force_gauss_markov_state[axis] = force_state_transition * _force_gauss_markov_state[axis]
-						+ force_standard_deviation[axis] * force_innovation_scale * _standard_normal(_random_engine);
+									  + force_standard_deviation[axis] * force_innovation_scale * _standard_normal(_random_engine);
 				}
 			}
 		}
@@ -331,47 +415,162 @@ void TorqueDisturbancePlugin::PreUpdate(const gz::sim::UpdateInfo &info,
 		return;
 	}
 
-	const auto to_world_enu = [&pose](gz::math::Vector3d vector, const Frame frame) {
-		if (frame == Frame::WorldEnu) {
-			return vector;
-
-		} else if (frame == Frame::WorldNed) {
-			// Gazebo world is ENU, while PX4 and the benchmark use NED.
-			return gz::math::Vector3d(vector.Y(), vector.X(), -vector.Z());
-
-		} else if (frame == Frame::BodyFrd) {
-			// Gazebo body is FLU, while PX4 body is FRD.
-			vector.Set(vector.X(), -vector.Y(), -vector.Z());
-		}
-
-		return pose->Rot().RotateVector(vector);
-	};
-
-	const gz::math::Vector3d force_world = to_world_enu(force, _force_frame);
-	const gz::math::Vector3d torque_world = to_world_enu(torque, _torque_frame);
+	const gz::math::Vector3d force_world = toWorldEnu(pose->Rot(), force, _force_frame);
+	const gz::math::Vector3d torque_world = toWorldEnu(pose->Rot(), torque, _torque_frame);
 
 	_link.AddWorldForce(ecm, force_world);
 	_link.AddWorldWrench(ecm, gz::math::Vector3d::Zero, torque_world);
 
-	const bool publish_due = !_has_last_publish_time
-				 || sim_time < _last_publish_time_sec
-				 || _publish_rate_hz <= 0.0
-				 || sim_time - _last_publish_time_sec >= 1.0 / _publish_rate_hz;
-
-	if (_wrench_publisher.Valid() && publish_due) {
-		// Gazebo receives a world-frame wrench, so publish that exact representation.
-		gz::msgs::Wrench wrench;
-		gz::msgs::Set(wrench.mutable_header()->mutable_stamp(), info.simTime);
-		wrench.mutable_force()->set_x(force_world.X());
-		wrench.mutable_force()->set_y(force_world.Y());
-		wrench.mutable_force()->set_z(force_world.Z());
-		wrench.mutable_torque()->set_x(torque_world.X());
-		wrench.mutable_torque()->set_y(torque_world.Y());
-		wrench.mutable_torque()->set_z(torque_world.Z());
-		_wrench_publisher.Publish(wrench);
+	if (publishDue(sim_time)) {
+		publishWrench(info.simTime, force_world, torque_world);
 		_last_publish_time_sec = sim_time;
 		_has_last_publish_time = true;
 	}
+}
+
+void TorqueDisturbancePlugin::applyQgcDisturbance(const gz::sim::UpdateInfo &info,
+		gz::sim::EntityComponentManager &ecm, const double sim_elapsed)
+{
+	const double sim_time = std::chrono::duration<double>(info.simTime).count();
+	const bool window_mode = _applied_config.mode() == 0u;
+	const bool window_valid = _applied_config.window_start() >= 0.0
+				  && _applied_config.window_end() > _applied_config.window_start();
+
+	bool active = false;
+
+	if (window_mode) {
+		// One-shot time window measured from the plugin's simulation reference time.
+		active = _applied_config.enabled() && window_valid
+			 && sim_elapsed >= _applied_config.window_start()
+			 && sim_elapsed < _applied_config.window_end();
+
+	} else {
+		// Manual mode: the enable switch alone decides; the window is ignored.
+		active = _applied_config.enabled();
+	}
+
+	const bool mode_changed = active && _active_mode_valid && _applied_config.mode() != _active_mode;
+
+	if (active && (!_disturbance_active || mode_changed)) {
+		if (!window_mode) {
+			// A new manual activation restarts the waveform at this instant.
+			_manual_wave_start_sec = sim_elapsed;
+		}
+
+		const double waveform_time = window_mode
+					     ? sim_elapsed - _applied_config.window_start() : 0.0;
+		gzmsg << "[TorqueDisturbancePlugin] Disturbance started ("
+		      << (window_mode ? "time window" : "manual switch")
+		      << "), sim time: " << sim_time << " s, waveform time: " << waveform_time
+		      << " s, window: [" << _applied_config.window_start() << ", "
+		      << _applied_config.window_end() << "] s\n";
+	}
+
+	if (!active && _disturbance_active) {
+		gzmsg << "[TorqueDisturbancePlugin] Disturbance stopped, sim time: " << sim_time
+		      << " s\n";
+		// Publish one explicit zero sample so the stop instant is visible in the log.
+		publishWrench(info.simTime, gz::math::Vector3d::Zero, gz::math::Vector3d::Zero);
+		_active_mode_valid = false;
+	}
+
+	_disturbance_active = active;
+
+	if (!active) {
+		return;
+	}
+
+	_active_mode = _applied_config.mode();
+	_active_mode_valid = true;
+
+	const double waveform_time = window_mode
+				     ? sim_elapsed - _applied_config.window_start()
+				     : sim_elapsed - _manual_wave_start_sec;
+
+	const double torque_roll = _applied_config.torque_bias_roll()
+				   + _applied_config.torque_amplitude_roll()
+				   * std::sin(2.0 * GZ_PI * _applied_config.torque_frequency_roll() * waveform_time);
+	const double torque_pitch = _applied_config.torque_bias_pitch()
+				    + _applied_config.torque_amplitude_pitch()
+				    * std::sin(2.0 * GZ_PI * _applied_config.torque_frequency_pitch() * waveform_time);
+
+	// Roll/pitch torque and per-axis external force, all in the PX4 body FRD frame.
+	// A constant force is configured through the bias terms.
+	const gz::math::Vector3d torque(torque_roll, torque_pitch, 0.0);
+	const gz::math::Vector3d force(
+		_applied_config.force_bias_x()
+		+ _applied_config.force_amplitude_x()
+		* std::sin(2.0 * GZ_PI * _applied_config.force_frequency_x() * waveform_time),
+		_applied_config.force_bias_y()
+		+ _applied_config.force_amplitude_y()
+		* std::sin(2.0 * GZ_PI * _applied_config.force_frequency_y() * waveform_time),
+		_applied_config.force_bias_z()
+		+ _applied_config.force_amplitude_z()
+		* std::sin(2.0 * GZ_PI * _applied_config.force_frequency_z() * waveform_time));
+
+	const auto pose = _link.WorldPose(ecm);
+
+	if (!pose.has_value()) {
+		return;
+	}
+
+	const gz::math::Vector3d force_world = toWorldEnu(pose->Rot(), force, Frame::BodyFrd);
+	const gz::math::Vector3d torque_world = toWorldEnu(pose->Rot(), torque, Frame::BodyFrd);
+
+	_link.AddWorldForce(ecm, force_world);
+	_link.AddWorldWrench(ecm, gz::math::Vector3d::Zero, torque_world);
+
+	if (publishDue(sim_time)) {
+		publishWrench(info.simTime, force_world, torque_world);
+		_last_publish_time_sec = sim_time;
+		_has_last_publish_time = true;
+	}
+}
+
+gz::math::Vector3d TorqueDisturbancePlugin::toWorldEnu(const gz::math::Quaterniond &pose_rotation,
+		gz::math::Vector3d vector, const Frame frame) const
+{
+	if (frame == Frame::WorldEnu) {
+		return vector;
+
+	} else if (frame == Frame::WorldNed) {
+		// Gazebo world is ENU, while PX4 and the benchmark use NED.
+		return gz::math::Vector3d(vector.Y(), vector.X(), -vector.Z());
+
+	} else if (frame == Frame::BodyFrd) {
+		// Gazebo body is FLU, while PX4 body is FRD.
+		vector.Set(vector.X(), -vector.Y(), -vector.Z());
+	}
+
+	return pose_rotation.RotateVector(vector);
+}
+
+bool TorqueDisturbancePlugin::publishDue(const double sim_time) const
+{
+	return !_has_last_publish_time
+	       || sim_time < _last_publish_time_sec
+	       || _publish_rate_hz <= 0.0
+	       || sim_time - _last_publish_time_sec >= 1.0 / _publish_rate_hz;
+}
+
+void TorqueDisturbancePlugin::publishWrench(const std::chrono::steady_clock::duration &stamp,
+		const gz::math::Vector3d &force_world,
+		const gz::math::Vector3d &torque_world)
+{
+	if (!_wrench_publisher.Valid()) {
+		return;
+	}
+
+	// Gazebo receives a world-frame wrench, so publish that exact representation.
+	gz::msgs::Wrench wrench;
+	gz::msgs::Set(wrench.mutable_header()->mutable_stamp(), stamp);
+	wrench.mutable_force()->set_x(force_world.X());
+	wrench.mutable_force()->set_y(force_world.Y());
+	wrench.mutable_force()->set_z(force_world.Z());
+	wrench.mutable_torque()->set_x(torque_world.X());
+	wrench.mutable_torque()->set_y(torque_world.Y());
+	wrench.mutable_torque()->set_z(torque_world.Z());
+	_wrench_publisher.Publish(wrench);
 }
 
 GZ_ADD_PLUGIN(
