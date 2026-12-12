@@ -1,0 +1,25 @@
+# SHC09 experiment-1 high-rate control/allocation logging.
+# Format: <topic> <interval_ms> <instance>; entries override the default PX4
+# logger rate.  Always give an explicit instance: the two-field form expands a
+# topic to every possible instance and can exhaust MAX_TOPICS_NUM.
+# 10 ms = 100 Hz, which resolves short servo touch-limit and PCA rho events.
+acceleration_indi_status 10 0
+allocation_feedback_filter_status 10 0
+allocation_value 10 0
+control_allocator_diagnostics 10 0
+control_allocator_diagnostics 10 1
+control_allocator_status 10 0
+control_allocator_status 10 1
+rate_ctrl_status 10 0
+vehicle_acceleration 10 0
+vehicle_angular_velocity 10 0
+vehicle_attitude 10 0
+vehicle_attitude_setpoint 10 0
+vehicle_local_position 20 0
+vehicle_rates_setpoint 10 0
+vehicle_thrust_setpoint 10 0
+vehicle_thrust_setpoint 10 1
+vehicle_torque_setpoint 10 0
+vehicle_torque_setpoint 10 1
+actuator_servos 10 0
+actuator_motors 10 0
