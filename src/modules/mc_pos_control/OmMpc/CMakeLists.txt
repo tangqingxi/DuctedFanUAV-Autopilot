@@ -58,3 +58,4 @@ target_compile_options(om_qpdunes PRIVATE $<$<AND:$<COMPILE_LANGUAGE:C>,$<C_COMP
   $<$<COMPILE_LANGUAGE:C>:-Werror=implicit-function-declaration>)
 # The arena's close function must call libc free, not its solver no-op free.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/OmQpArena.c PROPERTIES COMPILE_OPTIONS "-Ucalloc;-Ufree")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/OmQpSolver.cpp PROPERTIES COMPILE_OPTIONS "-Ucalloc;-Ufree")
