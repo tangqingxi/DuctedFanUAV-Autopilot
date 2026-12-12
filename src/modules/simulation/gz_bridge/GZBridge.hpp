@@ -220,6 +220,7 @@ private:
 		(ParamInt<px4::params::SIM_GZ_EN_MAG>) _sim_gz_en_mag,
 		(ParamInt<px4::params::SIM_GZ_DIST_EN>) _sim_gz_dist_en,
 		(ParamInt<px4::params::SIM_GZ_DIST_MODE>) _sim_gz_dist_mode,
+		(ParamInt<px4::params::SIM_GZ_DIST_FFRM>) _sim_gz_dist_fframe,
 		(ParamFloat<px4::params::SIM_GZ_DIST_T0>) _sim_gz_dist_t0,
 		(ParamFloat<px4::params::SIM_GZ_DIST_T1>) _sim_gz_dist_t1,
 		(ParamFloat<px4::params::SIM_GZ_DIST_AX>) _sim_gz_dist_ax,

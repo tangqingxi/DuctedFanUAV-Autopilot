@@ -244,6 +244,21 @@ parameters:
       min: 0.0
       max: 20.0
       default: 0.0
+    SIM_GZ_DIST_FFRM:
+      description:
+        short: External force frame
+        long: |
+          Coordinate frame used for the runtime external force only. The torque
+          is always applied in the PX4 body FRD frame.
+          0: body FRD (PX4 forward/right/down).
+          1: Gazebo world ENU (east/north/up).
+          2: world NED (north/east/down).
+      type: enum
+      values:
+        0: Body FRD
+        1: World ENU
+        2: World NED
+      default: 0
     SIM_GZ_DIST_FBX:
       description:
         short: Force bias X

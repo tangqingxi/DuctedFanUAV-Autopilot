@@ -304,6 +304,7 @@ private:
 		(ParamFloat<px4::params::CA_WLS_FY_W>) _param_ca_wls_force_y_weight,
 		(ParamFloat<px4::params::CA_WLS_FZ_W>) _param_ca_wls_force_z_weight,
 		(ParamFloat<px4::params::CA_ICE_PERIOD>) _param_ice_shedding_period,
+		(ParamFloat<px4::params::CA_SV_CS_LIM>) _param_ca_sv_cs_lim,
 		(ParamFloat<px4::params::CA_TORQ_CUTOFF>) _param_ca_torque_cutoff,
 		(ParamFloat<px4::params::CA_FORCE_CUTOFF>) _param_ca_force_cutoff
 	)

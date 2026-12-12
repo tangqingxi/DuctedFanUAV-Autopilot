@@ -333,6 +333,19 @@ parameters:
             default: 0
 
         # control surfaces
+        CA_SV_CS_LIM:
+            description:
+                short: Control surface command limit
+                long: |
+                  Symmetric normalized command limit for all control surfaces
+                  (1.0 uses the full [-1, 1] range). Lower values reserve
+                  authority for a fixed execution-side deflection bias.
+            type: float
+            unit: 'norm'
+            decimal: 3
+            min: 0.05
+            max: 1.0
+            default: 1.0
         CA_SV_CS_COUNT:
             description:
                 short: Total number of Control Surfaces

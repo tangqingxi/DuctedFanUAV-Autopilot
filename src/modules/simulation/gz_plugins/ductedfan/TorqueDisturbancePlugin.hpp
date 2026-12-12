@@ -55,6 +55,7 @@ private:
 	void applyQgcDisturbance(const gz::sim::UpdateInfo &info,
 				 gz::sim::EntityComponentManager &ecm,
 				 double sim_elapsed);
+	Frame runtimeForceFrame(uint32_t frame_index) const;
 	gz::math::Vector3d toWorldEnu(const gz::math::Quaterniond &pose_rotation,
 				      gz::math::Vector3d vector, Frame frame) const;
 	void publishWrench(const std::chrono::steady_clock::duration &stamp,

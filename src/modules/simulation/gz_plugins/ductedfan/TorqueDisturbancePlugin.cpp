@@ -265,7 +265,7 @@ void TorqueDisturbancePlugin::configCallback(const px4::msgs::DisturbanceConfig 
 		      << "] N, force frequency=[" << msg.force_frequency_x() << ", "
 		      << msg.force_frequency_y() << ", " << msg.force_frequency_z()
 		      << "] Hz, force bias=[" << msg.force_bias_x() << ", " << msg.force_bias_y()
-		      << ", " << msg.force_bias_z() << "] N\n";
+		      << ", " << msg.force_bias_z() << "] N, force frame=" << msg.force_frame() << "\n";
 	}
 }
 
@@ -514,7 +514,11 @@ void TorqueDisturbancePlugin::applyQgcDisturbance(const gz::sim::UpdateInfo &inf
 		return;
 	}
 
-	const gz::math::Vector3d force_world = toWorldEnu(pose->Rot(), force, Frame::BodyFrd);
+	// The torque is always applied in the PX4 body FRD frame. The force can use
+	// an independent runtime frame so tests can inject a fixed world-direction
+	// push without rotating it with the vehicle.
+	const Frame force_frame = runtimeForceFrame(_applied_config.force_frame());
+	const gz::math::Vector3d force_world = toWorldEnu(pose->Rot(), force, force_frame);
 	const gz::math::Vector3d torque_world = toWorldEnu(pose->Rot(), torque, Frame::BodyFrd);
 
 	_link.AddWorldForce(ecm, force_world);
@@ -524,6 +528,21 @@ void TorqueDisturbancePlugin::applyQgcDisturbance(const gz::sim::UpdateInfo &inf
 		publishWrench(info.simTime, force_world, torque_world);
 		_last_publish_time_sec = sim_time;
 		_has_last_publish_time = true;
+	}
+}
+
+TorqueDisturbancePlugin::Frame
+TorqueDisturbancePlugin::runtimeForceFrame(const uint32_t frame_index) const
+{
+	switch (frame_index) {
+	case 1:
+		return Frame::WorldEnu;
+
+	case 2:
+		return Frame::WorldNed;
+
+	default:
+		return Frame::BodyFrd;
 	}
 }
 

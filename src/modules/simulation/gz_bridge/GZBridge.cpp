@@ -255,6 +255,7 @@ void GZBridge::publishDisturbanceConfig(const bool force)
 	config.set_force_bias_x(_sim_gz_dist_fbx.get());
 	config.set_force_bias_y(_sim_gz_dist_fby.get());
 	config.set_force_bias_z(_sim_gz_dist_fbz.get());
+	config.set_force_frame(static_cast<uint32_t>(math::constrain(_sim_gz_dist_fframe.get(), 0, 2)));
 
 	// Resending an identical configuration must not restart the waveform in the plugin.
 	const bool changed = !_has_published_disturbance_config
@@ -279,10 +280,11 @@ void GZBridge::publishDisturbanceConfig(const bool force)
 			 config.torque_bias_roll(), config.torque_bias_pitch());
 
 		PX4_INFO("Gazebo disturbance force: amplitude=[%.3f, %.3f, %.3f] N "
-			 "frequency=[%.3f, %.3f, %.3f] Hz bias=[%.3f, %.3f, %.3f] N",
+			 "frequency=[%.3f, %.3f, %.3f] Hz bias=[%.3f, %.3f, %.3f] N frame=%u",
 			 config.force_amplitude_x(), config.force_amplitude_y(), config.force_amplitude_z(),
 			 config.force_frequency_x(), config.force_frequency_y(), config.force_frequency_z(),
-			 config.force_bias_x(), config.force_bias_y(), config.force_bias_z());
+			 config.force_bias_x(), config.force_bias_y(), config.force_bias_z(),
+			 static_cast<unsigned>(config.force_frame()));
 	}
 }
 

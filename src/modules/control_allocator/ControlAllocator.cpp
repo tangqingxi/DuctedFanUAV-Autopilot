@@ -800,6 +800,7 @@ ControlAllocator::update_effectiveness_matrix_if_needed(EffectivenessUpdateReaso
 				}
 
 				int selected_matrix = _control_allocation_selection_indexes[actuator_idx];
+				float actuator_maximum = 1.f;
 
 				if ((ActuatorType)actuator_type == ActuatorType::MOTORS) {
 					if (actuator_type_idx >= MAX_NUM_MOTORS) {
@@ -824,7 +825,9 @@ ControlAllocator::update_effectiveness_matrix_if_needed(EffectivenessUpdateReaso
 						break;
 					}
 
-					minimum[selected_matrix](actuator_idx_matrix[selected_matrix]) = -1.f;
+					const float servo_limit = math::constrain(_param_ca_sv_cs_lim.get(), 0.f, 1.f);
+					minimum[selected_matrix](actuator_idx_matrix[selected_matrix]) = -servo_limit;
+					actuator_maximum = servo_limit;
 					slew_rate[selected_matrix](actuator_idx_matrix[selected_matrix]) = _params.slew_rate_servos[actuator_type_idx];
 					trims.trim[actuator_type_idx] = config.trim[selected_matrix](actuator_idx_matrix[selected_matrix]);
 
@@ -832,7 +835,7 @@ ControlAllocator::update_effectiveness_matrix_if_needed(EffectivenessUpdateReaso
 					minimum[selected_matrix](actuator_idx_matrix[selected_matrix]) = -1.f;
 				}
 
-				maximum[selected_matrix](actuator_idx_matrix[selected_matrix]) = 1.f;
+				maximum[selected_matrix](actuator_idx_matrix[selected_matrix]) = actuator_maximum;
 
 				++actuator_idx_matrix[selected_matrix];
 				++actuator_idx;

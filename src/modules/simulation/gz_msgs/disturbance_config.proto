@@ -42,4 +42,9 @@ message DisturbanceConfig {
 	double force_bias_x = 17;
 	double force_bias_y = 18;
 	double force_bias_z = 19;
+
+	// Frame used for the external force only. The torque always stays in the
+	// PX4 body FRD frame.
+	// 0: body FRD, 1: Gazebo world ENU, 2: world NED.
+	uint32 force_frame = 20;
 }
